@@ -1,12 +1,12 @@
 import { BaseOCRProvider } from "./BaseOCRProvider";
-import { OCRSpaceProvider } from "./OCRSpaceProvider";
+import { TesseractProvider } from "./TesseractProvider";
 
 export class OCRProviderFactory {
-  static getProvider(name = "ocrspace"): BaseOCRProvider {
+  static getProvider(name = "tesseract"): BaseOCRProvider {
     switch (name.toLowerCase()) {
-      case "ocrspace":
-      case "ocr.space":
-        return new OCRSpaceProvider();
+      case "tesseract":
+      case "tesseract.js":
+        return new TesseractProvider();
       default:
         throw new Error(`Unsupported OCR provider: ${name}`);
     }

@@ -75,8 +75,8 @@ export async function renderPageToImage(file: File, pageNumber: number): Promise
   const pdf = await loadingTask.promise;
   const page = await pdf.getPage(pageNumber);
 
-  // Render page to canvas at 1.5x scale (good balance between image size and OCR quality)
-  const viewport = page.getViewport({ scale: 1.5 });
+  // Render page to canvas at 2.0x scale for crisp local Tesseract.js OCR
+  const viewport = page.getViewport({ scale: 2.0 });
 
   const canvas = document.createElement("canvas");
   const ctx = canvas.getContext("2d");

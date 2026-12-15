@@ -7,11 +7,9 @@ import {
   Sun,
   Moon,
   Monitor,
-  Key,
+  Cpu,
   Info,
   CheckCircle,
-  Eye,
-  EyeOff,
 } from "lucide-react";
 
 import packageJson from "../../../package.json";
@@ -19,32 +17,12 @@ import packageJson from "../../../package.json";
 export default function Settings() {
   const { theme, setTheme } = useTheme();
   const [mounted, setMounted] = useState(false);
-  const [apiKey, setApiKey] = useState("");
-  const [showKey, setShowKey] = useState(false);
-  const [saveSuccess, setSaveSuccess] = useState(false);
 
   // Set mounted state to prevent hydration mismatches
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setMounted(true);
-    // Load API Key from sessionStorage on client load
-    const storedKey = sessionStorage.getItem("cargodoc_ocr_key") || "";
-    setApiKey(storedKey);
   }, []);
-
-  const handleSaveApiKey = (e: React.FormEvent) => {
-    e.preventDefault();
-    sessionStorage.setItem("cargodoc_ocr_key", apiKey.trim());
-    setSaveSuccess(true);
-    setTimeout(() => setSaveSuccess(false), 2000);
-  };
-
-  const handleClearApiKey = () => {
-    sessionStorage.removeItem("cargodoc_ocr_key");
-    setApiKey("");
-    setSaveSuccess(true);
-    setTimeout(() => setSaveSuccess(false), 2000);
-  };
 
   if (!mounted) {
     return (
@@ -99,77 +77,16 @@ export default function Settings() {
         </div>
       </section>
 
-      {/* OCR Space API Key Section */}
-      <section className="glass-panel rounded-2xl p-6 shadow-sm space-y-4">
+      {/* Local OCR Engine Info Section */}
+      <section className="glass-panel rounded-2xl p-6 shadow-sm space-y-3">
         <h2 className="text-base font-bold flex items-center gap-2">
-          OCR Provider Configuration
+          <Cpu size={18} className="text-primary" /> OCR Engine
         </h2>
-        <p className="text-xs text-muted-foreground">
-          CargoDoc uses OCR.Space to extract text from scanned PDFs. Your API
-          key is stored
-          <strong> only in session memory </strong> and is cleared when you
-          close the browser tab.
+        <p className="text-xs text-muted-foreground leading-relaxed">
+          CargoDoc uses <strong>Tesseract.js</strong> (WebAssembly) to extract
+          text from scanned PDFs directly inside your browser. No API key is
+          required, and document images never leave your device.
         </p>
-
-        <form onSubmit={handleSaveApiKey} className="space-y-4 pt-2">
-          <div className="space-y-1.5">
-            <label className="text-xs font-semibold text-muted-foreground flex items-center gap-1.5">
-              <Key size={12} /> OCR.Space API Key
-            </label>
-            <div className="relative max-w-md">
-              <input
-                type={showKey ? "text" : "password"}
-                placeholder="Enter API key (defaults to 'helloworld')"
-                value={apiKey}
-                onChange={(e) => setApiKey(e.target.value)}
-                className="w-full pl-3 pr-10 py-2 text-sm bg-card/50 border border-border rounded-xl focus:outline-none focus:ring-1 focus:ring-primary backdrop-blur-sm"
-              />
-              <button
-                type="button"
-                onClick={() => setShowKey(!showKey)}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground cursor-pointer"
-              >
-                {showKey ? <EyeOff size={16} /> : <Eye size={16} />}
-              </button>
-            </div>
-            <p className="text-[10px] text-muted-foreground">
-              Don&apos;t have a key? You can get a free one from{" "}
-              <a
-                href="https://ocr.space/OCRAPI"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-primary hover:underline font-medium"
-              >
-                ocr.space/OCRAPI
-              </a>
-              .
-            </p>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <button
-              type="submit"
-              className="px-4 py-2 text-xs font-semibold bg-primary hover:bg-primary/90 text-primary-foreground rounded-xl transition-all shadow-sm cursor-pointer"
-            >
-              Save Key (For Session)
-            </button>
-            {apiKey && (
-              <button
-                type="button"
-                onClick={handleClearApiKey}
-                className="px-4 py-2 text-xs font-semibold bg-secondary hover:bg-secondary/80 text-muted-foreground rounded-xl transition-all cursor-pointer"
-              >
-                Clear Key
-              </button>
-            )}
-
-            {saveSuccess && (
-              <span className="text-emerald-500 text-xs font-semibold flex items-center gap-1 animate-fade-in">
-                <CheckCircle size={14} /> Saved successfully!
-              </span>
-            )}
-          </div>
-        </form>
       </section>
 
       {/* About Section */}
@@ -204,7 +121,7 @@ export default function Settings() {
             <span className="text-muted-foreground text-[10px] uppercase font-semibold">
               OCR Provider
             </span>
-            <span className="text-foreground font-mono">OCR.Space (API)</span>
+            <span className="text-foreground font-mono">Tesseract.js (Local)</span>
           </div>
           <div className="flex flex-col gap-1 pl-2 pt-2">
             <span className="text-muted-foreground text-[10px] uppercase font-semibold">

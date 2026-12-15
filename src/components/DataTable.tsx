@@ -12,6 +12,7 @@ import {
   SortingState,
 } from "@tanstack/react-table";
 import { ExtractedRecord } from "@/features/parser/types";
+import { formatDateShort } from "@/utils/date";
 import {
   ArrowUpDown,
   Trash2,
@@ -79,7 +80,7 @@ export function DataTable({
           </button>
         ),
         cell: ({ row, getValue }) => {
-          const val = getValue<string>();
+          const val = formatDateShort(getValue<string>() || "");
           const hasError =
             row.original.validationErrors.includes("Missing Date") ||
             row.original.validationErrors.includes("Invalid Date format");
@@ -535,7 +536,7 @@ export function DataTable({
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const formatted: any = {
         No: i + 1,
-        Date: rec.date,
+        Date: formatDateShort(rec.date),
         "Export Number": rec.exportNumber,
         "Barge Number": rec.bargeNumber,
         VIN: rec.vin,
@@ -586,7 +587,7 @@ export function DataTable({
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const formatted: any = {
         no: i + 1,
-        date: rec.date,
+        date: formatDateShort(rec.date),
         exportNumber: rec.exportNumber,
         bargeNumber: rec.bargeNumber,
         vin: rec.vin,

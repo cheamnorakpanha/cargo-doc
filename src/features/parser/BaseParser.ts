@@ -1,4 +1,5 @@
 import { ExtractedRecord } from "./types";
+import { formatDateShort } from "@/utils/date";
 
 export abstract class BaseParser {
   abstract parse(text: string, fileName: string): ExtractedRecord[];
@@ -33,25 +34,25 @@ export abstract class BaseParser {
   protected extractDate(text: string): string {
     // Try YYYY-MM-DD or YYYY/MM/DD
     const isoDateRegex = /\b\d{4}[-/.]\d{1,2}[-/.]\d{1,2}\b/;
-    // Try DD/MM/YYYY or MM/DD/YYYY
-    const commonDateRegex = /\b\d{1,2}[-/.]\d{1,2}[-/.]\d{4}\b/;
-    // Try DD MMM YYYY or DD-MMM-YYYY (e.g., "25 Jun 2026" or "25-Jun-2026")
-    const textMonthDateRegex = /\b\d{1,2}[-/.\s]+[a-zA-Z]{3}[-/.\s]+\d{4}\b/;
+    // Try DD MMM YYYY / DD-MMM-YYYY / D-MMM-YY (e.g., "25 Jun 2026", "5-Feb-26")
+    const textMonthDateRegex = /\b\d{1,2}[-/.\s]+[a-zA-Z]{3,4}[-/.\s]+(?:\d{4}|\d{2})\b/;
+    // Try DD/MM/YYYY or MM/DD/YYYY (supports 2- or 4-digit year)
+    const commonDateRegex = /\b\d{1,2}[-/.]\d{1,2}[-/.](?:\d{4}|\d{2})\b/;
 
     const matchIso = text.match(isoDateRegex);
-    if (matchIso) return matchIso[0];
-
-    const matchCommon = text.match(commonDateRegex);
-    if (matchCommon) return matchCommon[0];
+    if (matchIso) return formatDateShort(matchIso[0]);
 
     const matchText = text.match(textMonthDateRegex);
-    if (matchText) return matchText[0];
+    if (matchText) return formatDateShort(matchText[0]);
+
+    const matchCommon = text.match(commonDateRegex);
+    if (matchCommon) return formatDateShort(matchCommon[0]);
 
     // Try finding date label keyword (avoiding newlines so it doesn't grab the next line)
     const labelRegex = /(?:date|datum|fecha)[ \t:]+([^\n\r,;]+)/i;
     const matchLabel = text.match(labelRegex);
     if (matchLabel && matchLabel[1]) {
-      return matchLabel[1].trim();
+      return formatDateShort(matchLabel[1].trim());
     }
 
     return "";
