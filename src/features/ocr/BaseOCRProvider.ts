@@ -1,4 +1,5 @@
 export interface BaseOCRProvider {
   name: string;
-  parseImage(imageBlob: Blob, apiKey?: string): Promise<string>;
+  parseImage(imageBlob: Blob): Promise<string>;
+  terminate?(): Promise<void>;
 }

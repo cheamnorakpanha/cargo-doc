@@ -2,6 +2,7 @@
   "name": "cargodoc",
   "version": "0.2.0",
   "private": true,
+  "packageManager": "pnpm@10.34.9",
   "scripts": {
     "dev": "next dev --webpack",
     "build": "next build --webpack",

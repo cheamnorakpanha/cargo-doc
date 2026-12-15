@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React from "react";
 import { useFilePipeline } from "@/hooks/useFilePipeline";
 import { FileDropzone } from "@/components/FileDropzone";
 import { DataTable } from "@/components/DataTable";
@@ -10,7 +10,6 @@ import {
   CheckCircle2,
   XCircle,
   FileCheck2,
-  AlertCircle,
 } from "lucide-react";
 
 export default function ImportModule() {
@@ -27,17 +26,8 @@ export default function ImportModule() {
     processFiles,
   } = useFilePipeline("import");
 
-  const [ocrApiKey, setOcrApiKey] = useState<string | undefined>(undefined);
-
-  useEffect(() => {
-    // Read the session key on mount
-    const key = sessionStorage.getItem("cargodoc_ocr_key") || undefined;
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setOcrApiKey(key);
-  }, []);
-
   const handleFilesSelected = (files: File[]) => {
-    processFiles(files, ocrApiKey);
+    processFiles(files);
   };
 
   return (
@@ -58,14 +48,6 @@ export default function ImportModule() {
             </p>
           </div>
         </div>
-
-        {/* Floating warning if no API key is set */}
-        {!ocrApiKey && records.length === 0 && (
-          <div className="flex items-center gap-1.5 px-3 py-1.5 bg-amber-500/10 border border-amber-500/20 text-amber-500 rounded-lg text-[10px] font-semibold animate-pulse">
-            <AlertCircle size={12} /> Using free-tier OCR Space (Key:
-            helloworld)
-          </div>
-        )}
       </div>
 
       {/* Upload Zone (Show if no records and not processing) */}

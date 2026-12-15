@@ -1,7 +1,9 @@
 import { useState, useMemo, useCallback, useEffect } from "react";
 import { toast } from "react-hot-toast";
 import { ExtractedRecord } from "@/features/parser/types";
+import { formatDateShort } from "@/utils/date";
 import { extractTextFromPdf, renderPageToImage } from "@/utils/pdf";
+import { BaseOCRProvider } from "@/features/ocr/BaseOCRProvider";
 import { OCRProviderFactory } from "@/features/ocr/OCRProviderFactory";
 import { ParserFactory } from "@/features/parser/ParserFactory";
 import * as XLSX from "xlsx";
@@ -86,7 +88,7 @@ export function useFilePipeline(moduleType: "export" | "import") {
 
   // Sequential file processing pipeline
   const processFiles = useCallback(
-    async (files: File[], ocrApiKey?: string) => {
+    async (files: File[]) => {
       if (files.length === 0) return;
       setIsProcessing(true);
 
@@ -97,102 +99,109 @@ export function useFilePipeline(moduleType: "export" | "import") {
       setProgress({ current: 0, total, successCount: 0, failedCount: 0 });
 
       const newRecords: ExtractedRecord[] = [];
+      let ocrProvider: BaseOCRProvider | null = null;
 
-      for (let i = 0; i < total; i++) {
-        const file = files[i];
-        setCurrentFileName(file.name);
-        setProgress((prev) => ({ ...prev, current: i + 1 }));
+      try {
+        for (let i = 0; i < total; i++) {
+          const file = files[i];
+          setCurrentFileName(file.name);
+          setProgress((prev) => ({ ...prev, current: i + 1 }));
 
-        try {
-          // 1. Validation checks
-          const isPDF = file.type === "application/pdf" || file.name.endsWith(".pdf");
-          const isExcel = file.name.endsWith(".xlsx") || file.name.endsWith(".xls");
+          try {
+            // 1. Validation checks
+            const isPDF = file.type === "application/pdf" || file.name.endsWith(".pdf");
+            const isExcel = file.name.endsWith(".xlsx") || file.name.endsWith(".xls");
 
-          if (!isPDF && !isExcel) {
-            throw new Error("File is not a supported format (PDF/Excel)");
-          }
-          if (file.size > 30 * 1024 * 1024) {
-            throw new Error("File size exceeds 30 MB limit");
-          }
+            if (!isPDF && !isExcel) {
+              throw new Error("File is not a supported format (PDF/Excel)");
+            }
+            if (file.size > 30 * 1024 * 1024) {
+              throw new Error("File size exceeds 30 MB limit");
+            }
 
-          // Handle Excel files directly
-          if (isExcel) {
-            const buffer = await file.arrayBuffer();
-            const workbook = XLSX.read(buffer, { type: "array" });
-            const sheetName = workbook.SheetNames[0];
-            const worksheet = workbook.Sheets[sheetName];
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            const jsonData = XLSX.utils.sheet_to_json<any>(worksheet);
+            // Handle Excel files directly
+            if (isExcel) {
+              const buffer = await file.arrayBuffer();
+              const workbook = XLSX.read(buffer, { type: "array" });
+              const sheetName = workbook.SheetNames[0];
+              const worksheet = workbook.Sheets[sheetName];
+              // eslint-disable-next-line @typescript-eslint/no-explicit-any
+              const jsonData = XLSX.utils.sheet_to_json<any>(worksheet);
 
-            const parsedRecords: ExtractedRecord[] = jsonData.map((row) => ({
-              id: crypto.randomUUID(),
-              sourceFile: row["Source PDF"] || file.name,
-              date: row["Date"] || "",
-              exportNumber: row["Export Number"] || row["Invoice No"] || "",
-              bargeNumber: row["Barge Number"] || "",
-              vin: row["VIN"] || "",
-              power: row["Power"] || "",
-              year: row["Year"] || "",
-              amount: row["Amount"] || "",
-              firstCheck: row["First Check"] || "",
-              secondCheck: row["Second Check"] || "",
-              thirdCheck: row["Third Check"] || "",
-              flaggedNote: row["Flagged Note"] || "",
-              isValid: true,
-              validationErrors: [],
-            }));
+              const parsedRecords: ExtractedRecord[] = jsonData.map((row) => ({
+                id: crypto.randomUUID(),
+                sourceFile: row["Source PDF"] || file.name,
+                date: formatDateShort(String(row["Date"] || "")),
+                exportNumber: row["Export Number"] || row["Invoice No"] || "",
+                bargeNumber: row["Barge Number"] || "",
+                vin: row["VIN"] || "",
+                power: row["Power"] || "",
+                year: row["Year"] || "",
+                amount: row["Amount"] || "",
+                firstCheck: row["First Check"] || "",
+                secondCheck: row["Second Check"] || "",
+                thirdCheck: row["Third Check"] || "",
+                flaggedNote: row["Flagged Note"] || "",
+                isValid: true,
+                validationErrors: [],
+              }));
+
+              newRecords.push(...parsedRecords);
+              successCount++;
+              setProgress((prev) => ({
+                ...prev,
+                successCount,
+                failedCount,
+              }));
+              continue;
+            }
+
+            // 2. Direct PDF Text Layer Extraction
+            const extraction = await extractTextFromPdf(file);
+            let text = extraction.text;
+
+            // 3. Fallback to local Tesseract.js OCR if direct text layer is missing or empty
+            if (extraction.isOcrRequired) {
+              console.log(`Text layer empty for ${file.name}. Converting pages to images for OCR...`);
+              let ocrText = "";
+              if (!ocrProvider) {
+                ocrProvider = OCRProviderFactory.getProvider("tesseract");
+              }
+
+              for (let pageNum = 1; pageNum <= extraction.pageCount; pageNum++) {
+                const imageBlob = await renderPageToImage(file, pageNum);
+                const pageOcrText = await ocrProvider.parseImage(imageBlob);
+                ocrText += `--- Page ${pageNum} (OCR) ---\n${pageOcrText}\n\n`;
+              }
+              text = ocrText;
+            }
+
+            // 4. Parser Selection & Parsing
+            const parser = ParserFactory.getParser(moduleType);
+            const parsedRecords = parser.parse(text, file.name);
 
             newRecords.push(...parsedRecords);
             successCount++;
-            setProgress((prev) => ({
-              ...prev,
-              successCount,
-              failedCount,
-            }));
-            continue;
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          } catch (error: any) {
+            console.error(`Error processing file ${file.name}:`, error);
+            toast.error(`Error processing ${file.name}: ${error.message || "Unknown error"}`);
+            failedCount++;
           }
 
-          // 2. Direct PDF Text Layer Extraction
-          const extraction = await extractTextFromPdf(file);
-          let text = extraction.text;
-
-          // 3. Fallback to OCR if direct text layer is missing or empty
-          if (extraction.isOcrRequired) {
-            console.log(`Text layer empty for ${file.name}. Converting pages to images for OCR...`);
-            let ocrText = "";
-            const ocrProvider = OCRProviderFactory.getProvider("ocrspace");
-
-            for (let pageNum = 1; pageNum <= extraction.pageCount; pageNum++) {
-              const imageBlob = await renderPageToImage(file, pageNum);
-              const pageOcrText = await ocrProvider.parseImage(imageBlob, ocrApiKey);
-              ocrText += `--- Page ${pageNum} (OCR) ---\n${pageOcrText}\n\n`;
-            }
-            text = ocrText;
-          }
-
-          // 4. Parser Selection & Parsing
-          const parser = ParserFactory.getParser(moduleType);
-          const parsedRecords = parser.parse(text, file.name);
-
-          newRecords.push(...parsedRecords);
-          successCount++;
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        } catch (error: any) {
-          console.error(`Error processing file ${file.name}:`, error);
-          toast.error(`Error processing ${file.name}: ${error.message || "Unknown error"}`);
-          failedCount++;
+          setProgress((prev) => ({
+            ...prev,
+            successCount,
+            failedCount,
+          }));
         }
 
-        setProgress((prev) => ({
-          ...prev,
-          successCount,
-          failedCount,
-        }));
+        setRecords((prev) => [...prev, ...newRecords]);
+      } finally {
+        await ocrProvider?.terminate?.();
+        setIsProcessing(false);
+        setCurrentFileName("");
       }
-
-      setRecords((prev) => [...prev, ...newRecords]);
-      setIsProcessing(false);
-      setCurrentFileName("");
     },
     [moduleType]
   );
