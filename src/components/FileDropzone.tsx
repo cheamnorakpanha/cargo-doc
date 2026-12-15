@@ -2,6 +2,7 @@
 
 import React, { useRef, useState } from "react";
 import { UploadCloud, AlertCircle } from "lucide-react";
+import { ACCEPTED_FILE_TYPES, getFileError } from "@/utils/files";
 
 interface FileDropzoneProps {
   onFilesSelected: (files: File[]) => void;
@@ -42,14 +43,9 @@ export function FileDropzone({
     }
 
     for (const file of filesArray) {
-      const isPDF = file.type === "application/pdf" || file.name.endsWith(".pdf");
-      const isExcel = file.name.endsWith(".xlsx") || file.name.endsWith(".xls");
-      if (!isPDF && !isExcel) {
-        setErrorMsg(`"${file.name}" is not a supported file (PDF or Excel).`);
-        return;
-      }
-      if (file.size > 30 * 1024 * 1024) {
-        setErrorMsg(`"${file.name}" exceeds the 30 MB limit.`);
+      const fileError = getFileError(file);
+      if (fileError) {
+        setErrorMsg(fileError);
         return;
       }
       validFiles.push(file);
@@ -74,6 +70,8 @@ export function FileDropzone({
     if (disabled) return;
 
     processFileList(e.target.files);
+    // Allow re-selecting the same file(s) later.
+    e.target.value = "";
   };
 
   const handleButtonClick = () => {
@@ -99,7 +97,7 @@ export function FileDropzone({
           ref={fileInputRef}
           type="file"
           multiple
-          accept=".pdf,application/pdf,.xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel"
+          accept={ACCEPTED_FILE_TYPES}
           onChange={handleChange}
           className="hidden"
           disabled={disabled}

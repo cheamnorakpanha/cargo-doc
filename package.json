@@ -4,9 +4,10 @@
   "private": true,
   "packageManager": "pnpm@10.34.9",
   "scripts": {
-    "dev": "next dev --webpack",
-    "build": "next build --webpack",
-    "start": "next start",
+    "copy-ocr-assets": "node scripts/copy-ocr-assets.mjs",
+    "dev": "node scripts/copy-ocr-assets.mjs && next dev --webpack",
+    "build": "node scripts/copy-ocr-assets.mjs && next build --webpack",
+    "start": "serve out",
     "lint": "eslint"
   },
   "dependencies": {
@@ -29,11 +30,13 @@
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4",
+    "@tesseract.js-data/eng": "1.0.0",
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^9",
     "eslint-config-next": "16.2.9",
+    "serve": "^14.2.8",
     "tailwindcss": "^4",
     "typescript": "^5"
   }

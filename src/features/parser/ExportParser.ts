@@ -1,11 +1,12 @@
 import { BaseParser } from "./BaseParser";
 import { ExtractedRecord } from "./types";
+import { createId } from "@/utils/id";
 
 export class ExportParser extends BaseParser {
   parse(text: string, fileName: string): ExtractedRecord[] {
-    console.log("==== EXTRACTED TEXT FROM EXPORT PDF ====");
-    console.log(text);
-    console.log("========================================");
+    if (process.env.NODE_ENV === "development") {
+      console.debug(`==== EXTRACTED TEXT (${fileName}) ====\n${text}`);
+    }
 
     // Split text by page delimiters added in pdf.ts and useFilePipeline.ts
     const pages = text.split(/--- Page \d+(?: \(OCR\))? ---/i).filter(page => page.trim().length > 0);
@@ -38,16 +39,16 @@ export class ExportParser extends BaseParser {
       if (vins.length === 0) {
         const recordWithoutVin = {
           ...baseRecord,
-          id: `${fileName}-page-${i}-no-vin-${Date.now()}`,
+          id: createId(),
           vin: "",
         };
         const validation = this.validateRecord(recordWithoutVin);
         allRecords.push({ ...recordWithoutVin, ...validation } as ExtractedRecord);
       } else {
-        const pageRecords = vins.map((vin, index) => {
+        const pageRecords = vins.map((vin) => {
           const record = {
             ...baseRecord,
-            id: `${fileName}-${vin}-${index}-${i}`,
+            id: createId(),
             vin,
           };
           const validation = this.validateRecord(record);

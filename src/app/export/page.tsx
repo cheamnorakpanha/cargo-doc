@@ -4,6 +4,8 @@ import React from "react";
 import { useFilePipeline } from "@/hooks/useFilePipeline";
 import { FileDropzone } from "@/components/FileDropzone";
 import { DataTable } from "@/components/DataTable";
+import { ACCEPTED_FILE_TYPES, getFileError } from "@/utils/files";
+import { toast } from "react-hot-toast";
 import {
   ArrowUpRight,
   Loader2,
@@ -15,6 +17,7 @@ import {
 export default function ExportModule() {
   const {
     records,
+    isLoaded,
     isProcessing,
     currentFileName,
     progress,
@@ -28,6 +31,18 @@ export default function ExportModule() {
 
   const handleFilesSelected = (files: File[]) => {
     processFiles(files);
+  };
+
+  const handleAddMoreFiles = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files ?? []);
+    // Reset so selecting the same file again still fires onChange.
+    e.target.value = "";
+    const valid = files.filter((file) => {
+      const error = getFileError(file);
+      if (error) toast.error(error);
+      return !error;
+    });
+    if (valid.length > 0) handleFilesSelected(valid);
   };
 
   return (
@@ -50,7 +65,7 @@ export default function ExportModule() {
       </div>
 
       {/* Upload Zone (Show if no records and not processing) */}
-      {!isProcessing && records.length === 0 && (
+      {isLoaded && !isProcessing && records.length === 0 && (
         <div className="flex-1 flex flex-col justify-center py-12">
           <FileDropzone onFilesSelected={handleFilesSelected} />
         </div>
@@ -63,7 +78,10 @@ export default function ExportModule() {
             <div className="relative flex items-center justify-center">
               <Loader2 className="text-primary animate-spin" size={40} />
               <span className="absolute text-xs font-bold text-primary">
-                {Math.round((progress.current / progress.total) * 100)}%
+                {progress.total > 0
+                  ? Math.round((progress.current / progress.total) * 100)
+                  : 0}
+                %
               </span>
             </div>
 
@@ -120,11 +138,8 @@ export default function ExportModule() {
               <input
                 type="file"
                 multiple
-                accept=".pdf,application/pdf,.xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel"
-                onChange={(e) => {
-                  if (e.target.files)
-                    handleFilesSelected(Array.from(e.target.files));
-                }}
+                accept={ACCEPTED_FILE_TYPES}
+                onChange={handleAddMoreFiles}
                 className="hidden"
               />
             </label>
