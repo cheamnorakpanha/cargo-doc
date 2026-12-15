@@ -52,9 +52,10 @@ export default function Home() {
               Strict Privacy Notice
             </h4>
             <p className="text-xs text-muted-foreground leading-relaxed">
-              Uploaded documents are processed only during the current session
-              and are never permanently stored. Closing the browser tab or
-              refreshing will purge all records from system memory immediately.
+              Documents are processed entirely in your browser and are never
+              uploaded. Extracted records are saved only in this browser&apos;s
+              local storage so they survive a refresh; use &quot;Clear All&quot;
+              in a module to remove them.
             </p>
           </div>
         </div>

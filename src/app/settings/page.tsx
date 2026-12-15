@@ -83,9 +83,12 @@ export default function Settings() {
           <Cpu size={18} className="text-primary" /> OCR Engine
         </h2>
         <p className="text-xs text-muted-foreground leading-relaxed">
-          CargoDoc uses <strong>Tesseract.js</strong> (WebAssembly) to extract
-          text from scanned PDFs directly inside your browser. No API key is
-          required, and document images never leave your device.
+          CargoDoc uses <strong>Tesseract.js</strong> (WebAssembly, LSTM English
+          model) to extract text from scanned PDFs directly inside your browser.
+          The OCR engine, its WebAssembly core and the English language data are
+          served from CargoDoc itself and cached for offline use, so OCR works
+          without an internet connection. No API key is required, and document
+          images never leave your device.
         </p>
       </section>
 
@@ -96,8 +99,9 @@ export default function Settings() {
         </h2>
         <p className="text-xs text-muted-foreground leading-relaxed">
           CargoDoc is a secure, serverless document parsing assistant designed
-          for single-user offline workflows. It runs entirely inside the browser
-          sandboxed environment.
+          for single-user offline workflows. It is a static web app that runs
+          entirely inside the browser sandbox and makes no requests to external
+          servers or CDNs.
         </p>
 
         <div className="grid grid-cols-2 gap-4 max-w-md pt-2 text-xs font-medium">
@@ -114,14 +118,16 @@ export default function Settings() {
               PDF Engine
             </span>
             <span className="text-foreground font-mono">
-              pdf.js v4.x (Client)
+              pdf.js (Local)
             </span>
           </div>
           <div className="flex flex-col gap-1 border-r border-border/50 pr-4 pt-2">
             <span className="text-muted-foreground text-[10px] uppercase font-semibold">
               OCR Provider
             </span>
-            <span className="text-foreground font-mono">Tesseract.js (Local)</span>
+            <span className="text-foreground font-mono">
+              Tesseract.js (Local, Offline)
+            </span>
           </div>
           <div className="flex flex-col gap-1 pl-2 pt-2">
             <span className="text-muted-foreground text-[10px] uppercase font-semibold">

@@ -28,6 +28,7 @@ import {
 } from "lucide-react";
 import * as XLSX from "xlsx";
 import { toast } from "react-hot-toast";
+import { VALIDATION } from "@/features/parser/validation";
 
 interface DataTableProps {
   data: ExtractedRecord[];
@@ -56,9 +57,18 @@ export function DataTable({
   // Copy helper
   const handleCopy = (value: string, cellId: string) => {
     if (!value) return;
-    navigator.clipboard.writeText(value);
-    setCopyFeedback(cellId);
-    setTimeout(() => setCopyFeedback(null), 1500);
+    // navigator.clipboard is undefined outside secure contexts (http on a LAN IP).
+    if (!navigator.clipboard?.writeText) {
+      toast.error("Clipboard is unavailable here. Select the text and copy it manually.");
+      return;
+    }
+    navigator.clipboard.writeText(value).then(
+      () => {
+        setCopyFeedback(cellId);
+        setTimeout(() => setCopyFeedback(null), 1500);
+      },
+      () => toast.error("Could not copy to clipboard."),
+    );
   };
 
   // Define Columns
@@ -193,9 +203,7 @@ export function DataTable({
           const errors = row.original.validationErrors;
           const isDuplicate = errors.includes("Duplicate VIN");
           const isMissing = errors.includes("Missing VIN");
-          const isInvalidLen = errors.includes(
-            "Invalid VIN length (must be 17 characters)",
-          );
+          const isInvalidLen = errors.includes(VALIDATION.INVALID_VIN_LENGTH);
 
           let vinStyle = "";
           if (isDuplicate) {
@@ -461,7 +469,6 @@ export function DataTable({
     );
 
     return cols;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [moduleType, updateRecord, deleteRecord]);
 
   // Filter columns based on visibility states
@@ -503,7 +510,11 @@ export function DataTable({
   });
 
   const handlePageSizeChange = (size: number) => {
-    localStorage.setItem(pageSizeKey, String(size));
+    try {
+      localStorage.setItem(pageSizeKey, String(size));
+    } catch {
+      // Storage full/blocked: page size just won't persist.
+    }
     setPagination({ pageIndex: 0, pageSize: size });
   };
 
@@ -524,14 +535,29 @@ export function DataTable({
     getSortedRowModel: getSortedRowModel(),
     getFilteredRowModel: getFilteredRowModel(),
     getPaginationRowModel: getPaginationRowModel(),
+    // Data changes on every checkbox/note edit; don't jump back to page 1 each time.
+    autoResetPageIndex: false,
   });
+
+  // Keep the page index in range when rows are deleted or filtered away.
+  const pageCount = table.getPageCount();
+  useEffect(() => {
+    if (pagination.pageIndex > 0 && pagination.pageIndex >= pageCount) {
+      setPagination((p) => ({ ...p, pageIndex: Math.max(0, pageCount - 1) }));
+    }
+  }, [pageCount, pagination.pageIndex]);
+
+  // Exports include every row matching the current search/sort, not just the visible page.
+  const getExportRows = () => table.getPrePaginationRowModel().rows;
 
   // Export handlers
   const handleExportExcel = () => {
-    if (data.length === 0) return;
+    if (getExportRows().length === 0) {
+      toast.error("No records match the current search.");
+      return;
+    }
 
-    // Process only active table records sorted/filtered in their current order
-    const rows = table.getRowModel().rows.map((r, i) => {
+    const rows = getExportRows().map((r, i) => {
       const rec = r.original;
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const formatted: any = {
@@ -580,9 +606,12 @@ export function DataTable({
   };
 
   const handleExportJSON = () => {
-    if (data.length === 0) return;
+    if (getExportRows().length === 0) {
+      toast.error("No records match the current search.");
+      return;
+    }
 
-    const rows = table.getRowModel().rows.map((r, i) => {
+    const rows = getExportRows().map((r, i) => {
       const rec = r.original;
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const formatted: any = {
@@ -623,7 +652,8 @@ export function DataTable({
     a.download = `CargoDoc_${moduleType}_${dateStr}.json`;
 
     a.click();
-    URL.revokeObjectURL(url);
+    // Revoking synchronously can cancel the download in some browsers.
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
   if (data.length === 0) return null;
@@ -678,7 +708,10 @@ export function DataTable({
             type="text"
             placeholder="Search records..."
             value={globalFilter}
-            onChange={(e) => setGlobalFilter(e.target.value)}
+            onChange={(e) => {
+              setGlobalFilter(e.target.value);
+              setPagination((p) => ({ ...p, pageIndex: 0 }));
+            }}
             className="w-full pl-9 pr-4 py-2 text-sm bg-card/50 border border-border rounded-xl focus:outline-none focus:ring-1 focus:ring-primary backdrop-blur-sm"
           />
         </div>

@@ -1,5 +1,6 @@
 import { ExtractedRecord } from "./types";
 import { formatDateShort } from "@/utils/date";
+import { validateRecord } from "./validation";
 
 export abstract class BaseParser {
   abstract parse(text: string, fileName: string): ExtractedRecord[];
@@ -127,37 +128,7 @@ export abstract class BaseParser {
   /**
    * Common validation logic to populate isValid and validationErrors.
    */
-  protected validateRecord(record: Omit<ExtractedRecord, "isValid" | "validationErrors">): {
-    isValid: boolean;
-    validationErrors: string[];
-  } {
-    const errors: string[] = [];
-
-    if (!record.vin) {
-      errors.push("Missing VIN");
-    } else if (record.vin.length < 5) {
-      errors.push("Invalid VIN length");
-    }
-
-    if (!record.exportNumber) {
-      errors.push("Missing Export Number");
-    }
-
-    if (!record.date) {
-      errors.push("Missing Date");
-    }
-
-    // Simple date validator: checks if date is readable as a date if it's in a digit format
-    if (record.date && /\d/.test(record.date)) {
-      const parsedDate = Date.parse(record.date.replace(/[-/.]/g, "/"));
-      if (isNaN(parsedDate)) {
-        errors.push("Invalid Date format");
-      }
-    }
-
-    return {
-      isValid: errors.length === 0,
-      validationErrors: errors,
-    };
+  protected validateRecord(record: Omit<ExtractedRecord, "isValid" | "validationErrors">) {
+    return validateRecord(record);
   }
 }
