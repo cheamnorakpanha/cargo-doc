@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useMemo, useEffect } from "react";
+import React, { useState, useMemo, useEffect, useCallback, useRef } from "react";
 import {
   useReactTable,
   getCoreRowModel,
@@ -11,500 +11,209 @@ import {
   flexRender,
   SortingState,
 } from "@tanstack/react-table";
-import { ExtractedRecord } from "@/features/parser/types";
-import { formatDateShort } from "@/utils/date";
 import {
-  ArrowUpDown,
+  ArrowUp,
+  ArrowDown,
+  ChevronsUpDown,
   Trash2,
-  Undo2,
   Search,
   FileSpreadsheet,
-  FileCode,
+  FileJson,
   Copy,
+  Check,
   AlertTriangle,
-  CheckCircle,
-  Eye,
-  EyeOff,
+  CheckCircle2,
+  FileText,
+  ChevronLeft,
+  ChevronRight,
+  X,
 } from "lucide-react";
-import * as XLSX from "xlsx";
 import { toast } from "react-hot-toast";
-import { VALIDATION } from "@/features/parser/validation";
+import { ExtractedRecord } from "@/features/parser/types";
+import {
+  ModuleType,
+  TextField,
+  getTextFields,
+  getCheckFields,
+  getFieldValue,
+  getFieldState,
+  isChecked,
+  isWarningOnly,
+  isFullyChecked,
+} from "@/features/parser/fields";
+import { exportToExcel, exportToJSON } from "@/utils/exportRecords";
+import { useCopy } from "@/hooks/useCopy";
+import { NoteInput } from "./NoteInput";
+import { RecordDetailCard } from "./RecordDetailCard";
+import { buttonClass, cn } from "@/utils/cn";
+
+export type RecordFilter = "all" | "issues" | "unchecked";
 
 interface DataTableProps {
   data: ExtractedRecord[];
-  moduleType: "export" | "import";
+  moduleType: ModuleType;
   updateRecord: (updated: ExtractedRecord) => void;
   deleteRecord: (id: string) => void;
-  undoDelete: () => void;
-  canUndo: boolean;
-  clearRecords: () => void;
+  filter: RecordFilter;
+  onFilterChange: (filter: RecordFilter) => void;
 }
+
+const PAGE_SIZES = [10, 20, 55, 100];
 
 export function DataTable({
   data,
   moduleType,
   updateRecord,
   deleteRecord,
-  undoDelete,
-  canUndo,
-  clearRecords,
+  filter,
+  onFilterChange,
 }: DataTableProps) {
   const [sorting, setSorting] = useState<SortingState>([]);
   const [globalFilter, setGlobalFilter] = useState("");
   const [showSourceFile, setShowSourceFile] = useState(true);
-  const [copyFeedback, setCopyFeedback] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const { copy, copiedKey } = useCopy();
+  const rowRefs = useRef(new Map<string, HTMLTableRowElement>());
 
-  // Copy helper
-  const handleCopy = (value: string, cellId: string) => {
-    if (!value) return;
-    // navigator.clipboard is undefined outside secure contexts (http on a LAN IP).
-    if (!navigator.clipboard?.writeText) {
-      toast.error("Clipboard is unavailable here. Select the text and copy it manually.");
-      return;
-    }
-    navigator.clipboard.writeText(value).then(
-      () => {
-        setCopyFeedback(cellId);
-        setTimeout(() => setCopyFeedback(null), 1500);
-      },
-      () => toast.error("Could not copy to clipboard."),
-    );
-  };
+  const filterCounts = useMemo(
+    () => ({
+      all: data.length,
+      issues: data.filter((r) => !r.isValid).length,
+      unchecked: data.filter((r) => !isFullyChecked(r, moduleType)).length,
+    }),
+    [data, moduleType],
+  );
 
-  // Define Columns
+  const filteredData = useMemo(() => {
+    if (filter === "issues") return data.filter((r) => !r.isValid);
+    if (filter === "unchecked") return data.filter((r) => !isFullyChecked(r, moduleType));
+    return data;
+  }, [data, filter, moduleType]);
+
   const columns = useMemo<ColumnDef<ExtractedRecord>[]>(() => {
+    const textColumn = (field: TextField): ColumnDef<ExtractedRecord> => ({
+      id: field.key,
+      accessorFn: (rec) => getFieldValue(rec, field.key),
+      header: field.label,
+      enableSorting: true,
+      cell: ({ row }) => (
+        <CopyCell
+          record={row.original}
+          field={field}
+          copy={copy}
+          copied={copiedKey === `${row.original.id}-${field.key}`}
+        />
+      ),
+    });
+
     const cols: ColumnDef<ExtractedRecord>[] = [
       {
         id: "no",
-        header: "No",
-        cell: (info) => info.row.index + 1,
-      },
-      {
-        accessorKey: "date",
-        header: ({ column }) => (
-          <button
-            className="flex items-center gap-1 hover:text-foreground transition-colors cursor-pointer"
-            onClick={() => column.toggleSorting(column.getIsSorted() === "asc")}
-          >
-            Date <ArrowUpDown size={14} />
-          </button>
+        header: "#",
+        enableSorting: false,
+        cell: (info) => (
+          <span className="font-mono tabular text-xs text-muted-foreground">
+            {info.row.index + 1}
+          </span>
         ),
-        cell: ({ row, getValue }) => {
-          const val = formatDateShort(getValue<string>() || "");
-          const hasError =
-            row.original.validationErrors.includes("Missing Date") ||
-            row.original.validationErrors.includes("Invalid Date format");
-          return (
-            <div
-              className={`font-mono text-sm px-2 py-1 rounded cursor-pointer flex items-center justify-between group ${
-                hasError ? "bg-red-500/10 text-red-500 font-semibold" : ""
-              }`}
-              onDoubleClick={() => handleCopy(val, `${row.id}-date`)}
-              title="Double click to copy"
-            >
-              <span className="select-all">{val || "MISSING"}</span>
-              <button
-                onClick={(e) => {
-                  e.stopPropagation();
-                  handleCopy(val, `${row.id}-date`);
-                }}
-                className="opacity-0 group-hover:opacity-100 transition-opacity ml-2 hover:text-primary cursor-pointer p-1"
-                title="Click to copy"
-              >
-                <Copy size={12} />
-              </button>
-            </div>
-          );
-        },
       },
       {
-        accessorKey: "exportNumber",
-        header: ({ column }) => (
-          <button
-            className="flex items-center gap-1 hover:text-foreground transition-colors cursor-pointer"
-            onClick={() => column.toggleSorting(column.getIsSorted() === "asc")}
-          >
-            Invoice No <ArrowUpDown size={14} />
-          </button>
-        ),
-        cell: ({ row, getValue }) => {
-          const val = getValue<string>();
-          const hasError = row.original.validationErrors.includes(
-            "Missing Export Number",
-          );
-          return (
-            <div
-              className={`font-mono text-sm px-2 py-1 rounded cursor-pointer flex items-center justify-between group ${
-                hasError ? "bg-red-500/10 text-red-500 font-semibold" : ""
-              }`}
-              onDoubleClick={() => handleCopy(val, `${row.id}-exp`)}
-              title="Double click to copy"
-            >
-              <span className="select-all">{val || "MISSING"}</span>
-              <button
-                onClick={(e) => {
-                  e.stopPropagation();
-                  handleCopy(val, `${row.id}-exp`);
-                }}
-                className="opacity-0 group-hover:opacity-100 transition-opacity ml-2 hover:text-primary cursor-pointer p-1"
-                title="Click to copy"
-              >
-                <Copy size={12} />
-              </button>
-            </div>
-          );
-        },
+        id: "status",
+        header: "",
+        enableSorting: false,
+        cell: ({ row }) => <StatusDot record={row.original} />,
       },
-      {
-        accessorKey: "bargeNumber",
-        header: ({ column }) => (
-          <button
-            className="flex items-center gap-1 hover:text-foreground transition-colors cursor-pointer"
-            onClick={() => column.toggleSorting(column.getIsSorted() === "asc")}
-          >
-            Barge Number <ArrowUpDown size={14} />
-          </button>
-        ),
-        cell: ({ row, getValue }) => {
-          const val = getValue<string>();
-          return (
-            <div
-              className="font-mono text-sm px-2 py-1 rounded cursor-pointer flex items-center justify-between group"
-              onDoubleClick={() => handleCopy(val, `${row.id}-barge`)}
-              title="Double click to copy"
-            >
-              <span className="select-all">{val || "-"}</span>
-              <button
-                onClick={(e) => {
-                  e.stopPropagation();
-                  handleCopy(val, `${row.id}-barge`);
-                }}
-                className="opacity-0 group-hover:opacity-100 transition-opacity ml-2 hover:text-primary cursor-pointer p-1"
-                title="Click to copy"
-              >
-                <Copy size={12} />
-              </button>
-            </div>
-          );
-        },
-      },
-      {
-        accessorKey: "vin",
-        header: ({ column }) => (
-          <button
-            className="flex items-center gap-1 hover:text-foreground transition-colors cursor-pointer"
-            onClick={() => column.toggleSorting(column.getIsSorted() === "asc")}
-          >
-            VIN <ArrowUpDown size={14} />
-          </button>
-        ),
-        cell: ({ row, getValue }) => {
-          const val = getValue<string>();
-          const errors = row.original.validationErrors;
-          const isDuplicate = errors.includes("Duplicate VIN");
-          const isMissing = errors.includes("Missing VIN");
-          const isInvalidLen = errors.includes(VALIDATION.INVALID_VIN_LENGTH);
-
-          let vinStyle = "";
-          if (isDuplicate) {
-            vinStyle =
-              "bg-amber-500/10 text-amber-500 font-semibold border border-amber-500/20";
-          } else if (isMissing || isInvalidLen) {
-            vinStyle =
-              "bg-red-500/10 text-red-500 font-semibold border border-red-500/20";
-          }
-
-          return (
-            <div
-              className={`font-mono text-sm px-2 py-1 rounded cursor-pointer flex items-center justify-between group ${vinStyle}`}
-              onDoubleClick={() => handleCopy(val, `${row.id}-vin`)}
-              title={
-                isDuplicate ? "Duplicate VIN detected" : "Double click to copy"
-              }
-            >
-              <span className="select-all">{val || "MISSING"}</span>
-              <button
-                onClick={(e) => {
-                  e.stopPropagation();
-                  handleCopy(val, `${row.id}-vin`);
-                }}
-                className="opacity-0 group-hover:opacity-100 transition-opacity ml-2 hover:text-primary cursor-pointer p-1"
-                title="Click to copy"
-              >
-                <Copy size={12} />
-              </button>
-            </div>
-          );
-        },
-      },
-    ];
-
-    if (moduleType === "import") {
-      cols.push(
-        {
-          accessorKey: "power",
-          header: "Power",
-          cell: ({ row, getValue }) => {
-            const val = getValue<string>();
+      ...getTextFields(moduleType).map(textColumn),
+      ...getCheckFields(moduleType).map(
+        (check): ColumnDef<ExtractedRecord> => ({
+          id: check.key,
+          header: check.short,
+          enableSorting: false,
+          meta: { align: "center", title: check.label },
+          cell: ({ row }) => {
+            const on = isChecked(row.original[check.key]);
             return (
-              <div
-                className="font-mono text-sm px-2 py-1 rounded cursor-pointer flex items-center justify-between group"
-                onDoubleClick={() => handleCopy(val, `${row.id}-power`)}
-                title="Double click to copy"
-              >
-                <span className="select-all">{val || "-"}</span>
-                <button
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    handleCopy(val, `${row.id}-power`);
-                  }}
-                  className="opacity-0 group-hover:opacity-100 transition-opacity ml-2 hover:text-primary cursor-pointer p-1"
-                  title="Click to copy"
-                >
-                  <Copy size={12} />
-                </button>
-              </div>
-            );
-          },
-        },
-        {
-          accessorKey: "year",
-          header: "Year",
-          cell: ({ row, getValue }) => {
-            const val = getValue<string>();
-            return (
-              <div
-                className="font-mono text-sm px-2 py-1 rounded cursor-pointer flex items-center justify-between group"
-                onDoubleClick={() => handleCopy(val, `${row.id}-year`)}
-                title="Double click to copy"
-              >
-                <span className="select-all">{val || "-"}</span>
-                <button
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    handleCopy(val, `${row.id}-year`);
-                  }}
-                  className="opacity-0 group-hover:opacity-100 transition-opacity ml-2 hover:text-primary cursor-pointer p-1"
-                  title="Click to copy"
-                >
-                  <Copy size={12} />
-                </button>
-              </div>
-            );
-          },
-        },
-        {
-          accessorKey: "amount",
-          header: "Amount",
-          cell: ({ row, getValue }) => {
-            const val = getValue<string>();
-            return (
-              <div
-                className="font-mono text-sm px-2 py-1 rounded cursor-pointer flex items-center justify-between group"
-                onDoubleClick={() => handleCopy(val, `${row.id}-amount`)}
-                title="Double click to copy"
-              >
-                <span className="select-all">{val || "-"}</span>
-                <button
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    handleCopy(val, `${row.id}-amount`);
-                  }}
-                  className="opacity-0 group-hover:opacity-100 transition-opacity ml-2 hover:text-primary cursor-pointer p-1"
-                  title="Click to copy"
-                >
-                  <Copy size={12} />
-                </button>
-              </div>
-            );
-          },
-        },
-      );
-    }
-
-    cols.push(
-      {
-        accessorKey: "firstCheck",
-        header: "First Check",
-        cell: ({ row, getValue }) => {
-          const val = getValue<string>();
-          const isChecked = val === "Yes" || val === "true" || val === "✓";
-          return (
-            <div className="flex items-center justify-center h-full">
-              <input
-                type="checkbox"
-                checked={isChecked}
-                onChange={(e) =>
-                  updateRecord({
-                    ...row.original,
-                    firstCheck: e.target.checked ? "Yes" : "",
-                  })
-                }
-                className="w-4 h-4 text-primary bg-card/50 border-border rounded cursor-pointer accent-primary transition-all hover:scale-110"
-              />
-            </div>
-          );
-        },
-      },
-      {
-        accessorKey: "secondCheck",
-        header: "Second Check",
-        cell: ({ row, getValue }) => {
-          const val = getValue<string>();
-          const isChecked = val === "Yes" || val === "true" || val === "✓";
-          return (
-            <div className="flex items-center justify-center h-full">
-              <input
-                type="checkbox"
-                checked={isChecked}
-                onChange={(e) =>
-                  updateRecord({
-                    ...row.original,
-                    secondCheck: e.target.checked ? "Yes" : "",
-                  })
-                }
-                className="w-4 h-4 text-primary bg-card/50 border-border rounded cursor-pointer accent-primary transition-all hover:scale-110"
-              />
-            </div>
-          );
-        },
-      },
-    );
-
-    if (moduleType === "import") {
-      cols.push(
-        {
-          accessorKey: "thirdCheck",
-          header: "Third Check",
-          cell: ({ row, getValue }) => {
-            const val = getValue<string>();
-            const isChecked = val === "Yes" || val === "true" || val === "✓";
-            return (
-              <div className="flex items-center justify-center h-full">
+              <div className="flex justify-center">
                 <input
                   type="checkbox"
-                  checked={isChecked}
+                  checked={on}
+                  aria-label={`${check.label} for row ${row.index + 1}`}
+                  onClick={(e) => e.stopPropagation()}
                   onChange={(e) =>
                     updateRecord({
                       ...row.original,
-                      thirdCheck: e.target.checked ? "Yes" : "",
+                      [check.key]: e.target.checked ? "Yes" : "",
                     })
                   }
-                  className="w-4 h-4 text-primary bg-card/50 border-border rounded cursor-pointer accent-primary transition-all hover:scale-110"
+                  className="h-4 w-4 cursor-pointer rounded accent-primary"
                 />
               </div>
             );
           },
-        },
-      );
-    }
-
-    cols.push(
+        }),
+      ),
       {
+        id: "flaggedNote",
         accessorKey: "flaggedNote",
-        header: "Flagged Note",
-        cell: ({ row, getValue }) => {
-          const initialValue = getValue<string>();
-          return (
-            <EditableCell
-              value={initialValue}
-              onSave={(newValue) =>
-                updateRecord({ ...row.original, flaggedNote: newValue })
-              }
-              placeholder="Add note..."
-            />
-          );
-        },
-      },
-      {
-        id: "validation",
-        header: "Status",
-        cell: ({ row }) => {
-          const errors = row.original.validationErrors;
-          const isValid = row.original.isValid;
-
-          if (isValid) {
-            return (
-              <div className="flex items-center gap-1 text-emerald-500 text-xs font-semibold">
-                <CheckCircle size={14} /> Valid
-              </div>
-            );
-          }
-
-          return (
-            <div className="flex flex-wrap gap-1 max-w-[150px]">
-              {errors.map((err, i) => {
-                const isWarning = err.includes("Duplicate");
-                return (
-                  <span
-                    key={i}
-                    className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] font-medium border ${
-                      isWarning
-                        ? "bg-amber-500/10 text-amber-500 border-amber-500/20"
-                        : "bg-red-500/10 text-red-500 border-red-500/20"
-                    }`}
-                  >
-                    <AlertTriangle size={10} />
-                    {err}
-                  </span>
-                );
-              })}
-            </div>
-          );
-        },
-      },
-      {
-        id: "actions",
-        header: "Actions",
+        header: "Note",
+        enableSorting: false,
         cell: ({ row }) => (
-          <button
-            onClick={() => deleteRecord(row.original.id)}
-            className="p-1.5 text-muted-foreground hover:text-destructive hover:bg-destructive/10 rounded transition-colors cursor-pointer"
-            title="Delete row"
-          >
-            <Trash2 size={16} />
-          </button>
+          <NoteInput
+            value={row.original.flaggedNote}
+            onSave={(v) => updateRecord({ ...row.original, flaggedNote: v })}
+            className="min-w-[140px]"
+          />
         ),
       },
-    );
+    ];
 
-    return cols;
-  }, [moduleType, updateRecord, deleteRecord]);
-
-  // Filter columns based on visibility states
-  const visibleColumns = useMemo(() => {
     if (showSourceFile) {
-      const sourceCol: ColumnDef<ExtractedRecord> = {
+      cols.push({
+        id: "sourceFile",
         accessorKey: "sourceFile",
-        header: "Source PDF",
+        header: "Source",
+        enableSorting: true,
         cell: ({ getValue }) => (
           <span
-            className="text-xs text-muted-foreground truncate max-w-[120px] block"
+            className="flex max-w-[160px] items-center gap-1.5 text-xs text-muted-foreground"
             title={getValue<string>()}
           >
-            {getValue<string>()}
+            <FileText size={13} className="shrink-0" />
+            <span className="truncate">{getValue<string>()}</span>
           </span>
         ),
-      };
-      // Insert source PDF column before validation column
-      const copy = [...columns];
-      const valIdx = copy.findIndex((c) => c.id === "validation");
-      copy.splice(valIdx, 0, sourceCol);
-      return copy;
+      });
     }
-    return columns;
-  }, [columns, showSourceFile]);
+
+    cols.push({
+      id: "actions",
+      header: "",
+      enableSorting: false,
+      cell: ({ row }) => (
+        <button
+          onClick={(e) => {
+            e.stopPropagation();
+            deleteRecord(row.original.id);
+          }}
+          className="inline-flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground opacity-0 transition-opacity group-hover/row:opacity-100 focus-visible:opacity-100 hover:bg-destructive/10 hover:text-destructive"
+          title="Delete row"
+          aria-label={`Delete row ${row.index + 1}`}
+        >
+          <Trash2 size={14} />
+        </button>
+      ),
+    });
+
+    return cols;
+  }, [moduleType, updateRecord, deleteRecord, showSourceFile, copy, copiedKey]);
 
   // Persist pageSize per module in localStorage
   const pageSizeKey = `cargodoc_pageSize_${moduleType}`;
   const [pagination, setPagination] = useState(() => {
     let pageSize = 10;
     if (typeof window !== "undefined") {
-      const saved = localStorage.getItem(pageSizeKey);
-      if (saved) {
-        const parsed = Number(saved);
-        if ([10, 20, 55, 100].includes(parsed)) pageSize = parsed;
-      }
+      const saved = Number(localStorage.getItem(pageSizeKey));
+      if (PAGE_SIZES.includes(saved)) pageSize = saved;
     }
     return { pageIndex: 0, pageSize };
   });
@@ -518,16 +227,12 @@ export function DataTable({
     setPagination({ pageIndex: 0, pageSize: size });
   };
 
-  // Table setup
   // eslint-disable-next-line react-hooks/incompatible-library
   const table = useReactTable({
-    data,
-    columns: visibleColumns,
-    state: {
-      sorting,
-      globalFilter,
-      pagination,
-    },
+    data: filteredData,
+    columns,
+    getRowId: (row) => row.id,
+    state: { sorting, globalFilter, pagination },
     onSortingChange: setSorting,
     onGlobalFilterChange: setGlobalFilter,
     onPaginationChange: setPagination,
@@ -547,242 +252,292 @@ export function DataTable({
     }
   }, [pageCount, pagination.pageIndex]);
 
-  // Exports include every row matching the current search/sort, not just the visible page.
-  const getExportRows = () => table.getPrePaginationRowModel().rows;
+  // Every row matching search/filter/sort, across all pages.
+  const allRows = table.getPrePaginationRowModel().rows;
+  const position = selectedId ? allRows.findIndex((r) => r.id === selectedId) : -1;
+  const selected = position >= 0 ? allRows[position].original : null;
 
-  // Export handlers
-  const handleExportExcel = () => {
-    if (getExportRows().length === 0) {
+  // Drop the selection if its row was deleted or filtered out.
+  useEffect(() => {
+    if (selectedId && position < 0) {
+      setSelectedId(null);
+    }
+  }, [selectedId, position]);
+
+  const selectAt = useCallback(
+    (index: number) => {
+      const row = allRows[index];
+      if (!row) return;
+      setSelectedId(row.id);
+      // Follow the selection onto another page.
+      const page = Math.floor(index / pagination.pageSize);
+      if (page !== pagination.pageIndex) {
+        setPagination((p) => ({ ...p, pageIndex: page }));
+      }
+    },
+    [allRows, pagination.pageSize, pagination.pageIndex],
+  );
+
+  // Keep the selected row visible inside the scrolling table.
+  useEffect(() => {
+    if (!selectedId) return;
+    rowRefs.current.get(selectedId)?.scrollIntoView({ block: "nearest" });
+  }, [selectedId, pagination.pageIndex]);
+
+  // Arrow keys move the selection; Escape clears it. Ignored while typing.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.isContentEditable ||
+          ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName))
+      ) {
+        return;
+      }
+      if (e.altKey || e.ctrlKey || e.metaKey) return;
+
+      // Only once a row is selected, so arrows still scroll the page otherwise.
+      if ((e.key === "ArrowDown" || e.key === "ArrowUp") && position >= 0) {
+        e.preventDefault();
+        const delta = e.key === "ArrowDown" ? 1 : -1;
+        selectAt(Math.min(allRows.length - 1, Math.max(0, position + delta)));
+      } else if (e.key === "Escape" && selectedId) {
+        setSelectedId(null);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [allRows.length, position, selectAt, selectedId]);
+
+  const handleExport = async (kind: "excel" | "json") => {
+    const rows = allRows.map((r) => r.original);
+    if (rows.length === 0) {
       toast.error("No records match the current search.");
       return;
     }
-
-    const rows = getExportRows().map((r, i) => {
-      const rec = r.original;
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const formatted: any = {
-        No: i + 1,
-        Date: formatDateShort(rec.date),
-        "Export Number": rec.exportNumber,
-        "Barge Number": rec.bargeNumber,
-        VIN: rec.vin,
-      };
-
-      if (moduleType === "import") {
-        formatted["Power"] = rec.power || "";
-        formatted["Year"] = rec.year || "";
-        formatted["Amount"] = rec.amount || "";
-      }
-
-      formatted["First Check"] = rec.firstCheck;
-      formatted["Second Check"] = rec.secondCheck;
-
-      if (moduleType === "import") {
-        formatted["Third Check"] = rec.thirdCheck || "";
-      }
-
-      formatted["Flagged Note"] = rec.flaggedNote;
-
-      if (showSourceFile) {
-        formatted["Source PDF"] = rec.sourceFile;
-      }
-
-      return formatted;
-    });
-
-    const worksheet = XLSX.utils.json_to_sheet(rows);
-    const workbook = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(workbook, worksheet, "Records");
-
-    // Fit columns width helper
-    const maxLens = Object.keys(rows[0] || {}).map((key) =>
-      Math.max(key.length, ...rows.map((r) => String(r[key] || "").length)),
-    );
-    worksheet["!cols"] = maxLens.map((len) => ({ wch: len + 3 }));
-
-    const today = new Date();
-    const dateStr = `${String(today.getDate()).padStart(2, "0")}-${String(today.getMonth() + 1).padStart(2, "0")}-${today.getFullYear()}`;
-    XLSX.writeFile(workbook, `CargoDoc_${moduleType}_${dateStr}.xlsx`);
-  };
-
-  const handleExportJSON = () => {
-    if (getExportRows().length === 0) {
-      toast.error("No records match the current search.");
-      return;
+    try {
+      if (kind === "excel") await exportToExcel(rows, moduleType, showSourceFile);
+      else exportToJSON(rows, moduleType);
+    } catch (e) {
+      console.error(e);
+      toast.error("Export failed.");
     }
-
-    const rows = getExportRows().map((r, i) => {
-      const rec = r.original;
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const formatted: any = {
-        no: i + 1,
-        date: formatDateShort(rec.date),
-        exportNumber: rec.exportNumber,
-        bargeNumber: rec.bargeNumber,
-        vin: rec.vin,
-      };
-
-      if (moduleType === "import") {
-        formatted.power = rec.power || "";
-        formatted.year = rec.year || "";
-        formatted.amount = rec.amount || "";
-      }
-
-      formatted.firstCheck = rec.firstCheck;
-      formatted.secondCheck = rec.secondCheck;
-
-      if (moduleType === "import") {
-        formatted.thirdCheck = rec.thirdCheck || "";
-      }
-
-      formatted.flaggedNote = rec.flaggedNote;
-      formatted.sourceFile = rec.sourceFile;
-      return formatted;
-    });
-
-    const blob = new Blob([JSON.stringify(rows, null, 2)], {
-      type: "application/json",
-    });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-
-    const today = new Date();
-    const dateStr = `${String(today.getDate()).padStart(2, "0")}-${String(today.getMonth() + 1).padStart(2, "0")}-${today.getFullYear()}`;
-    a.download = `CargoDoc_${moduleType}_${dateStr}.json`;
-
-    a.click();
-    // Revoking synchronously can cancel the download in some browsers.
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
-  if (data.length === 0) return null;
+  const pageRows = table.getRowModel().rows;
+  const firstShown = allRows.length === 0 ? 0 : pagination.pageIndex * pagination.pageSize + 1;
+  const lastShown = Math.min(allRows.length, (pagination.pageIndex + 1) * pagination.pageSize);
 
   return (
-    <div className="w-full flex flex-col gap-4 mt-8 animate-fade-in">
-      {/* Undo banner & Global Tools */}
-      <div className="flex flex-wrap items-center justify-between gap-3 glass-panel rounded-xl p-3">
-        <div className="flex items-center gap-2">
-          {canUndo && (
+    <div className="flex flex-col gap-4">
+      {/* Detail card for the selected row, above the table */}
+      <RecordDetailCard
+        record={selected}
+        position={position}
+        total={allRows.length}
+        moduleType={moduleType}
+        onPrev={() => selectAt(position - 1)}
+        onNext={() => selectAt(position + 1)}
+        onClose={() => setSelectedId(null)}
+        updateRecord={updateRecord}
+        deleteRecord={deleteRecord}
+        copy={copy}
+        copiedKey={copiedKey}
+      />
+
+      <div className="surface overflow-hidden shadow-sm">
+        {/* Toolbar */}
+        <div className="flex flex-wrap items-center gap-2 border-b border-border px-3 py-2.5">
+          <div
+            role="tablist"
+            aria-label="Filter records"
+            className="flex items-center gap-0.5 rounded-lg bg-muted p-0.5"
+          >
+            {(
+              [
+                ["all", "All"],
+                ["issues", "Issues"],
+                ["unchecked", "Unchecked"],
+              ] as const
+            ).map(([id, label]) => (
+              <button
+                key={id}
+                role="tab"
+                aria-selected={filter === id}
+                onClick={() => {
+                  onFilterChange(id);
+                  setPagination((p) => ({ ...p, pageIndex: 0 }));
+                }}
+                className={cn(
+                  "inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium transition-colors",
+                  filter === id
+                    ? "bg-card text-foreground shadow-sm ring-1 ring-border"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                {label}
+                <span
+                  className={cn(
+                    "font-mono tabular text-[10px]",
+                    id === "issues" && filterCounts.issues > 0
+                      ? "text-destructive"
+                      : "text-muted-foreground",
+                  )}
+                >
+                  {filterCounts[id]}
+                </span>
+              </button>
+            ))}
+          </div>
+
+          <div className="relative min-w-[180px] flex-1 sm:max-w-xs">
+            <Search
+              className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground"
+              size={15}
+            />
+            <input
+              type="search"
+              placeholder="Search VIN, invoice, barge…"
+              value={globalFilter}
+              onChange={(e) => {
+                setGlobalFilter(e.target.value);
+                setPagination((p) => ({ ...p, pageIndex: 0 }));
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Escape") setGlobalFilter("");
+              }}
+              className="h-8 w-full rounded-lg border border-input bg-background pl-8 pr-7 text-sm outline-none transition-colors placeholder:text-muted-foreground/70 focus:border-primary [&::-webkit-search-cancel-button]:hidden"
+            />
+            {globalFilter && (
+              <button
+                onClick={() => setGlobalFilter("")}
+                className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-muted-foreground hover:text-foreground"
+                aria-label="Clear search"
+              >
+                <X size={14} />
+              </button>
+            )}
+          </div>
+
+          <div className="ml-auto flex items-center gap-1.5">
+            <label className="mr-1 hidden cursor-pointer items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground sm:inline-flex">
+              <input
+                type="checkbox"
+                checked={showSourceFile}
+                onChange={(e) => setShowSourceFile(e.target.checked)}
+                className="h-3.5 w-3.5 accent-primary"
+              />
+              Source column
+            </label>
             <button
-              onClick={undoDelete}
-              className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-primary/80 text-primary-foreground rounded-lg hover:bg-primary/95 transition-all cursor-pointer shadow-sm"
+              onClick={() => handleExport("excel")}
+              className={buttonClass("secondary", "sm")}
+              title="Download the rows matching the current filter and search"
             >
-              <Undo2 size={13} /> Undo Delete
+              <FileSpreadsheet size={14} className="text-success" /> Excel
             </button>
-          )}
-          <span className="text-xs text-muted-foreground">
-            Total records: {data.length} | Showing{" "}
-            {table.getRowModel().rows.length} rows
-          </span>
+            <button
+              onClick={() => handleExport("json")}
+              className={buttonClass("secondary", "sm")}
+              title="Download the rows matching the current filter and search"
+            >
+              <FileJson size={14} className="text-primary" /> JSON
+            </button>
+          </div>
         </div>
 
-        <div className="flex items-center gap-3">
-          <button
-            onClick={() => setShowSourceFile(!showSourceFile)}
-            className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
-            title="Toggle Source File Column"
-          >
-            {showSourceFile ? <EyeOff size={14} /> : <Eye size={14} />}
-            Source PDF
-          </button>
-
-          <button
-            onClick={clearRecords}
-            className="text-xs text-red-500 hover:underline hover:text-red-400 cursor-pointer"
-          >
-            Clear All
-          </button>
-        </div>
-      </div>
-
-      {/* Main Table Controls */}
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        {/* Search */}
-        <div className="relative max-w-sm w-full grow">
-          <Search
-            className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"
-            size={16}
-          />
-          <input
-            type="text"
-            placeholder="Search records..."
-            value={globalFilter}
-            onChange={(e) => {
-              setGlobalFilter(e.target.value);
-              setPagination((p) => ({ ...p, pageIndex: 0 }));
-            }}
-            className="w-full pl-9 pr-4 py-2 text-sm bg-card/50 border border-border rounded-xl focus:outline-none focus:ring-1 focus:ring-primary backdrop-blur-sm"
-          />
-        </div>
-
-        {/* Exports */}
-        <div className="flex items-center gap-2">
-          <button
-            onClick={handleExportExcel}
-            className="flex items-center gap-1.5 px-4 py-2 text-sm font-semibold bg-emerald-600/80 hover:bg-emerald-500 text-white rounded-xl transition-colors cursor-pointer shadow-sm"
-          >
-            <FileSpreadsheet size={16} /> Export to Excel
-          </button>
-          <button
-            onClick={handleExportJSON}
-            className="flex items-center gap-1.5 px-4 py-2 text-sm font-semibold bg-slate-800/80 hover:bg-slate-700 dark:bg-slate-700/80 dark:hover:bg-slate-600 text-white rounded-xl transition-colors cursor-pointer shadow-sm"
-          >
-            <FileCode size={16} /> Export to JSON
-          </button>
-        </div>
-      </div>
-
-      {/* Copy notification popup */}
-      {copyFeedback && (
-        <div className="fixed bottom-4 right-4 bg-primary text-primary-foreground px-3 py-1.5 rounded-lg shadow-lg text-xs font-medium z-50 animate-bounce flex items-center gap-1">
-          <CheckCircle size={12} /> Value copied to clipboard!
-        </div>
-      )}
-
-      {/* Table Container */}
-      <div className="w-full overflow-hidden rounded-2xl glass-panel">
-        <div className="overflow-x-auto w-full max-h-[600px] scrollbar-thin">
-          <table className="w-full text-left border-collapse table-auto">
-            <thead className="sticky top-0 bg-background/90 dark:bg-background/95 backdrop-blur-md border-b border-border/80 z-10 text-xs font-semibold text-muted-foreground">
+        {/* Table */}
+        <div className="max-h-[min(640px,70vh)] w-full overflow-auto scroll-thin">
+          <table className="w-full border-collapse text-left text-sm">
+            <thead className="sticky top-0 z-10 bg-muted/95 backdrop-blur supports-[backdrop-filter]:bg-muted/80">
               {table.getHeaderGroups().map((headerGroup) => (
-                <tr key={headerGroup.id}>
-                  {headerGroup.headers.map((header) => (
-                    <th
-                      key={header.id}
-                      className="px-4 py-3.5 select-none font-semibold"
-                    >
-                      {header.isPlaceholder
-                        ? null
-                        : flexRender(
-                            header.column.columnDef.header,
-                            header.getContext(),
-                          )}
-                    </th>
-                  ))}
+                <tr key={headerGroup.id} className="border-b border-border">
+                  {headerGroup.headers.map((header) => {
+                    const meta = header.column.columnDef.meta as
+                      | { align?: string; title?: string }
+                      | undefined;
+                    const sortable = header.column.getCanSort();
+                    const sorted = header.column.getIsSorted();
+                    const label = flexRender(header.column.columnDef.header, header.getContext());
+                    return (
+                      <th
+                        key={header.id}
+                        title={meta?.title}
+                        aria-sort={
+                          sorted === "asc" ? "ascending" : sorted === "desc" ? "descending" : undefined
+                        }
+                        className={cn(
+                          "h-9 whitespace-nowrap px-3 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground select-none",
+                          meta?.align === "center" && "text-center",
+                        )}
+                      >
+                        {sortable ? (
+                          <button
+                            onClick={header.column.getToggleSortingHandler()}
+                            className="-mx-1 inline-flex items-center gap-1 rounded px-1 py-0.5 uppercase hover:text-foreground"
+                          >
+                            {label}
+                            {sorted === "asc" ? (
+                              <ArrowUp size={12} className="text-primary" />
+                            ) : sorted === "desc" ? (
+                              <ArrowDown size={12} className="text-primary" />
+                            ) : (
+                              <ChevronsUpDown size={12} className="opacity-50" />
+                            )}
+                          </button>
+                        ) : (
+                          label
+                        )}
+                      </th>
+                    );
+                  })}
                 </tr>
               ))}
             </thead>
-            <tbody className="divide-y divide-border/60 text-sm">
-              {table.getRowModel().rows.map((row) => {
-                const isRowInvalid = !row.original.isValid;
+            <tbody>
+              {pageRows.length === 0 && (
+                <tr>
+                  <td
+                    colSpan={table.getVisibleLeafColumns().length}
+                    className="px-4 py-12 text-center text-sm text-muted-foreground"
+                  >
+                    No records match this {globalFilter ? "search" : "filter"}.
+                  </td>
+                </tr>
+              )}
+              {pageRows.map((row) => {
+                const isSelected = row.id === selectedId;
                 return (
                   <tr
                     key={row.id}
-                    className={`hover:bg-accent/40 transition-colors ${
-                      isRowInvalid
-                        ? "bg-red-500/1.5 hover:bg-red-500/[0.035]"
-                        : ""
-                    }`}
+                    ref={(el) => {
+                      if (el) rowRefs.current.set(row.id, el);
+                      else rowRefs.current.delete(row.id);
+                    }}
+                    onClick={() => setSelectedId(row.id)}
+                    aria-selected={isSelected}
+                    className={cn(
+                      "group/row cursor-pointer border-b border-border/70 transition-colors last:border-b-0",
+                      isSelected
+                        ? "bg-primary/8 hover:bg-primary/10 shadow-[inset_3px_0_0_hsl(var(--primary))]"
+                        : "hover:bg-accent/60",
+                    )}
                   >
-                    {row.getVisibleCells().map((cell) => (
-                      <td key={cell.id} className="px-4 py-2 align-middle">
-                        {flexRender(
-                          cell.column.columnDef.cell,
-                          cell.getContext(),
-                        )}
-                      </td>
-                    ))}
+                    {row.getVisibleCells().map((cell) => {
+                      const meta = cell.column.columnDef.meta as { align?: string } | undefined;
+                      return (
+                        <td
+                          key={cell.id}
+                          className={cn(
+                            "h-11 px-3 align-middle",
+                            meta?.align === "center" && "text-center",
+                          )}
+                        >
+                          {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                        </td>
+                      );
+                    })}
                   </tr>
                 );
               })}
@@ -790,16 +545,16 @@ export function DataTable({
           </table>
         </div>
 
-        {/* Pagination controls */}
-        <div className="flex items-center justify-between px-4 py-3 bg-secondary/10 border-t border-border/50 text-xs text-muted-foreground">
+        {/* Pagination */}
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
           <div className="flex items-center gap-2">
             <span>Rows per page</span>
             <select
               value={pagination.pageSize}
               onChange={(e) => handlePageSizeChange(Number(e.target.value))}
-              className="bg-card border border-border rounded px-1.5 py-0.5 outline-none focus:ring-1 focus:ring-primary"
+              className="h-7 rounded-md border border-input bg-card px-1.5 text-foreground outline-none focus:border-primary"
             >
-              {[10, 20, 55, 100].map((size) => (
+              {PAGE_SIZES.map((size) => (
                 <option key={size} value={size}>
                   {size}
                 </option>
@@ -808,24 +563,27 @@ export function DataTable({
           </div>
 
           <div className="flex items-center gap-2">
-            <button
-              onClick={() => table.previousPage()}
-              disabled={!table.getCanPreviousPage()}
-              className="px-2 py-1 border border-border rounded disabled:opacity-40 disabled:pointer-events-none hover:bg-accent transition-colors"
-            >
-              Previous
-            </button>
-            <span>
-              Page {table.getState().pagination.pageIndex + 1} of{" "}
-              {table.getPageCount() || 1}
+            <span className="font-mono tabular">
+              {firstShown}–{lastShown} of {allRows.length}
             </span>
-            <button
-              onClick={() => table.nextPage()}
-              disabled={!table.getCanNextPage()}
-              className="px-2 py-1 border border-border rounded disabled:opacity-40 disabled:pointer-events-none hover:bg-accent transition-colors"
-            >
-              Next
-            </button>
+            <div className="flex items-center gap-0.5">
+              <button
+                onClick={() => table.previousPage()}
+                disabled={!table.getCanPreviousPage()}
+                className={buttonClass("ghost", "icon", "h-7 w-7")}
+                aria-label="Previous page"
+              >
+                <ChevronLeft size={15} />
+              </button>
+              <button
+                onClick={() => table.nextPage()}
+                disabled={!table.getCanNextPage()}
+                className={buttonClass("ghost", "icon", "h-7 w-7")}
+                aria-label="Next page"
+              >
+                <ChevronRight size={15} />
+              </button>
+            </div>
           </div>
         </div>
       </div>
@@ -833,47 +591,79 @@ export function DataTable({
   );
 }
 
-/* Internal helper sub-component for inline editable fields */
-interface EditableCellProps {
-  value: string;
-  onSave: (val: string) => void;
-  placeholder?: string;
+function StatusDot({ record }: { record: ExtractedRecord }) {
+  if (record.isValid) {
+    return (
+      <span title="Valid" className="flex justify-center text-success">
+        <CheckCircle2 size={15} />
+      </span>
+    );
+  }
+  const warningOnly = record.validationErrors.every(isWarningOnly);
+  return (
+    <span
+      title={record.validationErrors.join("\n")}
+      className={cn("flex justify-center", warningOnly ? "text-warning" : "text-destructive")}
+    >
+      <AlertTriangle size={15} />
+    </span>
+  );
 }
 
-function EditableCell({
-  value,
-  onSave,
-  placeholder = "Verify...",
-}: EditableCellProps) {
-  const [val, setVal] = useState(value);
-
-  // Sync state if cell value changes externally (e.g. undo, delete, or file imports)
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setVal(value);
-  }, [value]);
-
-  const handleBlur = () => {
-    if (val !== value) {
-      onSave(val);
-    }
-  };
-
-  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === "Enter") {
-      e.currentTarget.blur();
-    }
-  };
+function CopyCell({
+  record,
+  field,
+  copy,
+  copied,
+}: {
+  record: ExtractedRecord;
+  field: TextField;
+  copy: (value: string, key: string, label?: string) => void;
+  copied: boolean;
+}) {
+  const value = getFieldValue(record, field.key);
+  const state = getFieldState(record, field);
+  const key = `${record.id}-${field.key}`;
 
   return (
-    <input
-      type="text"
-      value={val}
-      onChange={(e) => setVal(e.target.value)}
-      onBlur={handleBlur}
-      onKeyDown={handleKeyDown}
-      placeholder={placeholder}
-      className="w-full px-2 py-1 text-xs border border-transparent hover:border-border/60 focus:border-primary/80 focus:bg-card/80 rounded bg-transparent outline-none transition-all placeholder:text-muted-foreground/50"
-    />
+    <div
+      className={cn(
+        "group/cell -mx-1.5 flex items-center justify-between gap-1 rounded-md px-1.5 py-0.5",
+        state === "error" && "bg-destructive/10 text-destructive",
+        state === "warning" && "bg-warning/10 text-warning",
+      )}
+      onDoubleClick={() => copy(value, key, field.label)}
+      title={
+        state === "warning"
+          ? "Duplicate VIN. Double-click to copy"
+          : value
+            ? "Double-click to copy"
+            : undefined
+      }
+    >
+      <span
+        className={cn(
+          "whitespace-nowrap font-mono tabular text-[13px]",
+          !value && (field.required ? "font-semibold" : "text-muted-foreground/60"),
+        )}
+      >
+        {value || (field.required ? "MISSING" : "—")}
+      </span>
+      {value && (
+        <button
+          onClick={(e) => {
+            e.stopPropagation();
+            copy(value, key, field.label);
+          }}
+          className={cn(
+            "shrink-0 rounded p-1 transition-opacity hover:bg-accent hover:text-primary focus-visible:opacity-100",
+            copied ? "text-success opacity-100" : "opacity-0 group-hover/cell:opacity-100",
+          )}
+          aria-label={`Copy ${field.label}`}
+        >
+          {copied ? <Check size={12} /> : <Copy size={12} />}
+        </button>
+      )}
+    </div>
   );
 }

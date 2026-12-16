@@ -1,18 +1,25 @@
-import { Inter } from "next/font/google";
+import { Inter, JetBrains_Mono } from "next/font/google";
+import type { Metadata, Viewport } from "next";
 import { ThemeProvider } from "@/components/ThemeProvider";
-import { Sidebar } from "@/components/Sidebar";
+import { AppShell } from "@/components/AppShell";
 import { Toaster } from "react-hot-toast";
 import "./globals.css";
 
 const inter = Inter({
   subsets: ["latin"],
-  variable: "--font-sans",
+  variable: "--font-inter",
 });
 
-import type { Metadata, Viewport } from "next";
+const mono = JetBrains_Mono({
+  subsets: ["latin"],
+  variable: "--font-jetbrains",
+});
 
 export const viewport: Viewport = {
-  themeColor: "#000000",
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#f6f7f9" },
+    { media: "(prefers-color-scheme: dark)", color: "#0e1015" },
+  ],
 };
 
 export const metadata: Metadata = {
@@ -36,60 +43,38 @@ export default function RootLayout({
     <html
       lang="en"
       suppressHydrationWarning
-      className={`${inter.variable} h-full antialiased`}
+      className={`${inter.variable} ${mono.variable} antialiased`}
     >
-      <body className="min-h-screen bg-background font-sans text-foreground flex md:flex-row flex-col overflow-x-hidden">
+      <body className="bg-background font-sans text-foreground">
         <ThemeProvider
           attribute="class"
           defaultTheme="system"
           enableSystem
           disableTransitionOnChange
         >
-          {/* Ambient background decoration blobs */}
-          <div className="bg-gradient-blobs">
-            <div className="blob blob-1"></div>
-            <div className="blob blob-2"></div>
-            <div className="blob blob-3"></div>
-          </div>
+          <AppShell>{children}</AppShell>
 
-          {/* Desktop Navigation Sidebar */}
-          <Sidebar />
-
-          {/* Main workspace container */}
-          <main className="flex-1 flex flex-col min-w-0 p-4 md:p-8 h-screen overflow-y-auto">
-            {children}
-          </main>
-
-          {/* Toast notifications */}
           <Toaster
             position="bottom-right"
             toastOptions={{
               style: {
-                background: "hsl(var(--background))",
-                color: "hsl(var(--foreground))",
+                background: "hsl(var(--popover))",
+                color: "hsl(var(--popover-foreground))",
                 border: "1px solid hsl(var(--border))",
-                borderRadius: "0.75rem",
+                borderRadius: "0.625rem",
+                fontSize: "13px",
+                boxShadow: "0 8px 24px -8px rgb(0 0 0 / 0.18)",
               },
               error: {
-                style: {
-                  background: "hsl(var(--destructive) / 0.1)",
-                  color: "hsl(var(--destructive))",
-                  border: "1px solid hsl(var(--destructive) / 0.2)",
-                },
                 iconTheme: {
                   primary: "hsl(var(--destructive))",
-                  secondary: "hsl(var(--background))",
+                  secondary: "hsl(var(--popover))",
                 },
               },
               success: {
-                style: {
-                  background: "hsl(142.1 76.2% 36.3% / 0.1)",
-                  color: "hsl(142.1 76.2% 36.3%)",
-                  border: "1px solid hsl(142.1 76.2% 36.3% / 0.2)",
-                },
                 iconTheme: {
-                  primary: "hsl(142.1 76.2% 36.3%)",
-                  secondary: "hsl(var(--background))",
+                  primary: "hsl(var(--success))",
+                  secondary: "hsl(var(--popover))",
                 },
               },
             }}
