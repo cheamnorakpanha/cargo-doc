@@ -2,143 +2,119 @@
 
 import React, { useEffect, useState } from "react";
 import { useTheme } from "next-themes";
-import {
-  Settings as SettingsIcon,
-  Sun,
-  Moon,
-  Monitor,
-  Cpu,
-  Info,
-  CheckCircle,
-} from "lucide-react";
-
+import { Sun, Moon, Monitor, CheckCircle2 } from "lucide-react";
+import { cn } from "@/utils/cn";
 import packageJson from "../../../package.json";
+
+const THEMES = [
+  { id: "light", label: "Light", icon: Sun },
+  { id: "dark", label: "Dark", icon: Moon },
+  { id: "system", label: "System", icon: Monitor },
+] as const;
 
 export default function Settings() {
   const { theme, setTheme } = useTheme();
   const [mounted, setMounted] = useState(false);
 
-  // Set mounted state to prevent hydration mismatches
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setMounted(true);
   }, []);
 
-  if (!mounted) {
-    return (
-      <div className="max-w-3xl mx-auto py-8 animate-pulse space-y-6">
-        <div className="h-8 w-48 bg-muted rounded"></div>
-        <div className="h-40 bg-muted rounded-xl"></div>
-      </div>
-    );
-  }
-
   return (
-    <div className="max-w-3xl mx-auto py-8 space-y-8 animate-fade-in">
-      {/* Title */}
-      <div className="flex items-center gap-2 text-foreground">
-        <SettingsIcon className="text-primary" size={24} />
-        <h1 className="text-2xl font-bold tracking-tight">Settings</h1>
-      </div>
-
-      {/* Theme Section */}
-      <section className="glass-panel rounded-2xl p-6 shadow-sm space-y-4">
-        <h2 className="text-base font-bold flex items-center gap-2">
-          Appearance
-        </h2>
-        <p className="text-xs text-muted-foreground">
-          Select how you want CargoDoc to look on your screen. This preference
-          will be saved locally.
+    <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 py-6 md:px-8 md:py-10">
+      <header>
+        <h1 className="text-2xl font-semibold tracking-tight">Settings</h1>
+        <p className="mt-1 text-sm text-muted-foreground">
+          Preferences are saved in this browser only.
         </p>
+      </header>
 
-        <div className="grid grid-cols-3 gap-3 max-w-md pt-2">
-          {[
-            { id: "light", label: "Light", icon: Sun },
-            { id: "dark", label: "Dark", icon: Moon },
-            { id: "system", label: "System", icon: Monitor },
-          ].map((opt) => {
-            const Icon = opt.icon;
-            const isSelected = theme === opt.id;
+      <Section title="Appearance" description="Choose how CargoDoc looks on this device.">
+        <div className="grid max-w-md grid-cols-3 gap-2">
+          {THEMES.map((opt) => {
+            const selected = mounted && theme === opt.id;
             return (
               <button
                 key={opt.id}
                 onClick={() => setTheme(opt.id)}
-                className={`flex flex-col items-center justify-center gap-2 p-3.5 border rounded-xl font-medium text-xs transition-all cursor-pointer ${
-                  isSelected
-                    ? "bg-primary border-primary text-primary-foreground shadow-sm scale-[1.02]"
-                    : "bg-card/50 hover:bg-secondary/40 border-border text-muted-foreground hover:text-foreground"
-                }`}
+                aria-pressed={selected}
+                className={cn(
+                  "flex flex-col items-center gap-2 rounded-lg border p-3 text-xs font-medium transition-colors",
+                  selected
+                    ? "border-primary bg-primary/5 text-primary ring-1 ring-primary/30"
+                    : "border-border text-muted-foreground hover:border-foreground/25 hover:text-foreground",
+                )}
               >
-                <Icon size={18} />
-                <span>{opt.label}</span>
+                <opt.icon size={18} />
+                {opt.label}
               </button>
             );
           })}
         </div>
-      </section>
+      </Section>
 
-      {/* Local OCR Engine Info Section */}
-      <section className="glass-panel rounded-2xl p-6 shadow-sm space-y-3">
-        <h2 className="text-base font-bold flex items-center gap-2">
-          <Cpu size={18} className="text-primary" /> OCR Engine
-        </h2>
-        <p className="text-xs text-muted-foreground leading-relaxed">
-          CargoDoc uses <strong>Tesseract.js</strong> (WebAssembly, LSTM English
-          model) to extract text from scanned PDFs directly inside your browser.
-          The OCR engine, its WebAssembly core and the English language data are
-          served from CargoDoc itself and cached for offline use, so OCR works
-          without an internet connection. No API key is required, and document
+      <Section
+        title="OCR engine"
+        description="Used automatically when a PDF has no text layer (scanned documents)."
+      >
+        <p className="text-sm leading-relaxed text-muted-foreground">
+          CargoDoc uses <strong className="text-foreground">Tesseract.js</strong>{" "}
+          (WebAssembly, LSTM English model) to read scanned pages inside your
+          browser. The engine and its language data are served by CargoDoc
+          itself and cached for offline use. No API key is needed and page
           images never leave your device.
         </p>
-      </section>
+      </Section>
 
-      {/* About Section */}
-      <section className="glass-panel rounded-2xl p-6 shadow-sm space-y-4">
-        <h2 className="text-base font-bold flex items-center gap-2">
-          <Info size={18} className="text-primary" /> About CargoDoc
-        </h2>
-        <p className="text-xs text-muted-foreground leading-relaxed">
-          CargoDoc is a secure, serverless document parsing assistant designed
-          for single-user offline workflows. It is a static web app that runs
-          entirely inside the browser sandbox and makes no requests to external
-          servers or CDNs.
+      <Section title="About">
+        <dl className="grid grid-cols-1 gap-px overflow-hidden rounded-lg border border-border bg-border text-sm sm:grid-cols-2">
+          <Item label="Version" value={<span className="font-mono">{packageJson.version}</span>} />
+          <Item label="PDF engine" value="pdf.js (local)" />
+          <Item label="OCR provider" value="Tesseract.js (local, offline)" />
+          <Item
+            label="Privacy"
+            value={
+              <span className="inline-flex items-center gap-1 font-medium text-success">
+                <CheckCircle2 size={14} /> Local only
+              </span>
+            }
+          />
+        </dl>
+        <p className="mt-3 text-xs leading-relaxed text-muted-foreground">
+          A static web app that runs entirely in the browser sandbox and makes
+          no requests to external servers or CDNs.
         </p>
+      </Section>
+    </div>
+  );
+}
 
-        <div className="grid grid-cols-2 gap-4 max-w-md pt-2 text-xs font-medium">
-          <div className="flex flex-col gap-1 border-r border-border/50 pr-4">
-            <span className="text-muted-foreground text-[10px] uppercase font-semibold">
-              Application Version
-            </span>
-            <span className="text-foreground font-mono">
-              {packageJson.version} (Stable)
-            </span>
-          </div>
-          <div className="flex flex-col gap-1 pl-2">
-            <span className="text-muted-foreground text-[10px] uppercase font-semibold">
-              PDF Engine
-            </span>
-            <span className="text-foreground font-mono">
-              pdf.js (Local)
-            </span>
-          </div>
-          <div className="flex flex-col gap-1 border-r border-border/50 pr-4 pt-2">
-            <span className="text-muted-foreground text-[10px] uppercase font-semibold">
-              OCR Provider
-            </span>
-            <span className="text-foreground font-mono">
-              Tesseract.js (Local, Offline)
-            </span>
-          </div>
-          <div className="flex flex-col gap-1 pl-2 pt-2">
-            <span className="text-muted-foreground text-[10px] uppercase font-semibold">
-              Privacy Level
-            </span>
-            <span className="text-emerald-500 flex items-center gap-1 font-semibold">
-              <CheckCircle size={12} /> Local-Only
-            </span>
-          </div>
-        </div>
-      </section>
+function Section({
+  title,
+  description,
+  children,
+}: {
+  title: string;
+  description?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <section className="surface p-5 shadow-sm">
+      <h2 className="text-sm font-semibold">{title}</h2>
+      {description && <p className="mt-0.5 text-xs text-muted-foreground">{description}</p>}
+      <div className="mt-4">{children}</div>
+    </section>
+  );
+}
+
+function Item({ label, value }: { label: string; value: React.ReactNode }) {
+  return (
+    <div className="bg-card px-4 py-3">
+      <dt className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+        {label}
+      </dt>
+      <dd className="mt-0.5">{value}</dd>
     </div>
   );
 }
